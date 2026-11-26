@@ -234,6 +234,10 @@ pub async fn create_tcp_connection(
             bail!("evicted to make room for a newer unauthenticated connection");
         }
     }
+    #[cfg(feature = "az-quicksupport")]
+    if !stream.is_secured() {
+        bail!("QuickSupport requires an authenticated encrypted session");
+    }
 
     #[cfg(target_os = "macos")]
     {
@@ -263,6 +267,10 @@ pub async fn create_tcp_connection(
 /// Separate so it can be raced against the connection's eviction.
 async fn identity_handshake(stream: &mut Stream, secure: bool) -> ResultType<()> {
     let (sk, pk) = Config::get_key_pair();
+    #[cfg(feature = "az-quicksupport")]
+    let peer_id = crate::quicksupport::Session::for_role("receiver")?.id;
+    #[cfg(not(feature = "az-quicksupport"))]
+    let peer_id = Config::get_id();
     if secure && pk.len() == sign::PUBLICKEYBYTES && sk.len() == sign::SECRETKEYBYTES {
         let mut sk_ = [0u8; sign::SECRETKEYBYTES];
         sk_[..].copy_from_slice(&sk);
@@ -289,7 +297,7 @@ async fn identity_handshake(stream: &mut Stream, secure: bool) -> ResultType<()>
         msg_out.set_signed_id(SignedId {
             id: sign::sign(
                 &IdPk {
-                    id: Config::get_id(),
+                    id: peer_id,
                     pk: Bytes::from(our_pk_b.0.to_vec()),
                     dtls_fingerprint,
                     kx_version: advertised,

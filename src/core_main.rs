@@ -43,6 +43,15 @@ fn finish_macos_update(result: hbb_common::ResultType<()>) -> Option<CoreMainAct
 /// If it returns [`Some`], the action determines whether to start the UI or report failure.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<CoreMainAction> {
+    #[cfg(all(windows, feature = "az-quicksupport"))]
+    match config::APP_NAME.write() {
+        Ok(mut app_name) => *app_name = "AZ QuickSupport".to_owned(),
+        Err(_) => {
+            return Some(CoreMainAction::ExitFailure(hbb_common::anyhow::anyhow!(
+                "Could not initialize the QuickSupport profile"
+            )));
+        }
+    }
     // Before global_init: with drm its is_x11() can read Config (allow-drm-capture), and Config
     // loads from a path named after the custom client's app name. global_init's first two steps
     // run first, for the custom client: its signature check uses libsodium, and the probe child
@@ -56,7 +65,10 @@ pub fn core_main() -> Option<CoreMainAction> {
     if !crate::common::global_init() {
         return None;
     }
-    #[cfg(not(all(target_os = "linux", feature = "drm")))]
+    #[cfg(not(any(
+        all(target_os = "linux", feature = "drm"),
+        all(windows, feature = "az-quicksupport")
+    )))]
     crate::load_custom_client();
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {

@@ -21,6 +21,7 @@ name = "service"
 path = "src/service.rs"
 
 [features]
+az-quicksupport = []
 inline = []
 use_samplerate = ["samplerate", "libsamplerate-sys"]
 use_rubato = ["rubato"]

@@ -433,6 +433,25 @@ impl Client {
         (i32, String),
         bool,
     )> {
+        #[cfg(feature = "az-quicksupport")]
+        {
+            let session = crate::quicksupport::Session::for_role("operator")?;
+            let server_key = std::env::var("AZ_QUICKSUPPORT_SERVER_KEY").unwrap_or_default();
+            if peer != session.id
+                || conn_type != ConnType::DEFAULT_CONN
+                || get_rs_pk(&server_key).is_none()
+            {
+                bail!("QuickSupport requires the authorized desktop session and server identity");
+            }
+            let pair = Uuid::new_v4().to_string();
+            let signed_id = session.request(&pair).await?;
+            let mut stream = session.connect_relay(&pair, "operator").await?;
+            let peer_key = Self::secure_connection(peer, signed_id, &server_key, &mut stream).await?;
+            if peer_key.is_none() || !stream.is_secured() {
+                bail!("QuickSupport could not authenticate the recipient");
+            }
+            return Ok(((stream, false, peer_key, None, "Relay"), (0, String::new()), false));
+        }
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }

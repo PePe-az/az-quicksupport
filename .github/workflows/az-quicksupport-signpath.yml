@@ -1,0 +1,214 @@
+name: AZ QuickSupport Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Windows product version (major.minor.build)'
+        required: true
+        type: string
+      sign_release:
+        description: 'Submit both stages to the approved SignPath release policy'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  engine:
+    runs-on: windows-2022
+    needs: bridge
+    timeout-minutes: 120
+    env:
+      AZ_QUICKSUPPORT_VERSION: ${{ inputs.version }}
+      VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+      VCPKG_BINARY_SOURCES: clear
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Validate the release version and apply the checked-in WebSocket patch
+        shell: pwsh
+        run: |
+          $version = $env:AZ_QUICKSUPPORT_VERSION
+          if ($version -cnotmatch '^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,4})\z') { throw 'Invalid MSI version.' }
+          $parts = $version.Split('.')
+          if ([int]$parts[0] -gt 255 -or [int]$parts[1] -gt 255 -or [int]$parts[2] -gt 65535) { throw 'MSI version exceeds Windows Installer limits.' }
+          $patch = (Resolve-Path az-quicksupport/hbb-common-quicksupport.patch).Path
+          git -C libs/hbb_common apply --ignore-space-change $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+
+      - uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: 15.0.6
+
+      - uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
+        with:
+          channel: stable
+          flutter-version: 3.24.5
+          architecture: x64
+
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: 1.99.1
+          targets: x86_64-pc-windows-msvc
+
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: ${{ runner.temp }}/az-vcpkg
+          vcpkgGitCommitId: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          doNotCache: true
+
+      - name: Build the Rust engine and the Flutter Windows runner
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows-static "--x-install-root=$env:VCPKG_ROOT/installed"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $flutterRoot = Split-Path (Split-Path (Get-Command flutter.bat).Source -Parent) -Parent
+          $dropdownPatch = (Resolve-Path .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff).Path
+          git -C $flutterRoot apply $dropdownPatch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release --lib --features flutter,az-quicksupport
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location flutter
+          try {
+            flutter pub get --enforce-lockfile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            flutter build windows --no-pub --release --build-name $env:AZ_QUICKSUPPORT_VERSION --build-number 0
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
+          $runner = 'flutter/build/windows/x64/runner/Release'
+          $output = (New-Item -ItemType Directory az-build/engine -Force).FullName
+          Copy-Item -Path "$runner/*" -Destination $output -Recurse
+          Copy-Item -LiteralPath LICENCE -Destination (Join-Path $output 'LICENSE')
+          foreach ($name in @('rustdesk.exe', 'librustdesk.dll')) {
+            $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output $name))
+            if ($metadata.ProductName -cne 'AZ QuickSupport' -or $metadata.ProductVersion -cne $env:AZ_QUICKSUPPORT_VERSION) {
+              throw "Unexpected release metadata in $name."
+            }
+          }
+          if (Get-ChildItem -LiteralPath $output -Recurse -Filter '*sciter*') { throw 'Sciter was included in the runtime.' }
+
+      - name: Archive source-built runtime for SignPath
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: az-engine-input
+          path: az-build/engine/
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    runs-on: windows-2022
+    needs: engine
+    if: ${{ !inputs.sign_release || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch) }}
+    environment: ${{ inputs.sign_release && 'signpath-release' || 'windows-build' }}
+    timeout-minutes: 90
+    env:
+      AZ_QUICKSUPPORT_VERSION: ${{ inputs.version }}
+      AZ_SUPPORT_ORIGIN: ${{ vars.AZ_SUPPORT_ORIGIN }}
+      AZ_SUPPORT_PUBLIC_KEY: ${{ vars.AZ_SUPPORT_PUBLIC_KEY }}
+      DOTNET_ROLL_FORWARD: Major
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download runtime for unsigned package rehearsal
+        if: ${{ !inputs.sign_release }}
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: az-engine-input
+          path: az-build/engine
+
+      - name: Request approved Authenticode signing for the engine
+        if: ${{ inputs.sign_release }}
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_RELEASE_POLICY }}
+          artifact-configuration-slug: az-engine
+          github-artifact-id: ${{ needs.engine.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(inputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: az-build/engine
+
+      - name: Verify the engine signature and timestamp
+        if: ${{ inputs.sign_release }}
+        shell: pwsh
+        run: ./az-quicksupport/Verify-Signatures.ps1 -Phase engine -Directory az-build/engine -Version $env:AZ_QUICKSUPPORT_VERSION
+
+      - name: Build both portable EXEs and the operator MSI
+        shell: pwsh
+        run: |
+          node --test az-quicksupport/app/api.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $wix = Join-Path $env:RUNNER_TEMP 'az-wix'
+          dotnet tool install wix --version 4.0.6 --tool-path $wix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./az-quicksupport/Build-Packages.ps1 -EngineDirectory az-build/engine -OutputDirectory az-build/assembled `
+            -Version $env:AZ_QUICKSUPPORT_VERSION -Origin $env:AZ_SUPPORT_ORIGIN -PublicKey $env:AZ_SUPPORT_PUBLIC_KEY `
+            -Wix (Join-Path $wix 'wix.exe')
+
+      - name: Archive unsigned Windows packages
+        id: packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: az-windows-unsigned
+          path: |
+            az-build/assembled/packages/*.exe
+            az-build/assembled/packages/*.msi
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Request approved Authenticode signing for EXE and MSI
+        if: ${{ inputs.sign_release }}
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_RELEASE_POLICY }}
+          artifact-configuration-slug: az-release
+          github-artifact-id: ${{ steps.packages.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(inputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: az-build/signed
+
+      - name: Verify both signed EXEs, MSI and its installed executable
+        if: ${{ inputs.sign_release }}
+        shell: pwsh
+        run: ./az-quicksupport/Verify-Signatures.ps1 -Phase release -Directory az-build/signed -Version $env:AZ_QUICKSUPPORT_VERSION -EngineArchive az-build/assembled/engine.zip
+
+      - name: Archive verified release files for acceptance testing
+        if: ${{ inputs.sign_release }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: az-windows-verified-signpath
+          path: |
+            az-build/signed/*.exe
+            az-build/signed/*.msi
+          if-no-files-found: error
+          retention-days: 14

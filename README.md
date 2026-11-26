@@ -1,3 +1,11 @@
+# AZ QuickSupport
+
+AZ QuickSupport to rozwijany na bazie RustDesk program do jednorazowej zdalnej pomocy w systemie Windows. Serwisant generuje kod. Klient wpisuje go w osobnej przenośnej aplikacji i wyraża zgodę na rozpoczęcie sesji. Dostęp wygasa wraz z sesją i można go wcześniej zakończyć.
+
+[Kompilacja Windows, podpisy i testy wydania](az-quicksupport/README.md) · [Licencja AGPL-3.0](LICENCE)
+
+## RustDesk
+
 <p align="center">
   <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#raw-steps-to-build">Build</a> •

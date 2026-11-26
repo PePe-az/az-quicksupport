@@ -66,7 +66,9 @@ IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
 #define VERSION_AS_NUMBER 1,0,0,0
 #endif
 
-#if defined(FLUTTER_VERSION)
+#if defined(AZ_QUICKSUPPORT_DISPLAY_VERSION)
+#define VERSION_AS_STRING AZ_QUICKSUPPORT_DISPLAY_VERSION
+#elif defined(FLUTTER_VERSION)
 #define VERSION_AS_STRING FLUTTER_VERSION
 #else
 #define VERSION_AS_STRING "1.0.0"
@@ -89,13 +91,19 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
+#if defined(AZ_QUICKSUPPORT_DISPLAY_VERSION)
+            VALUE "CompanyName", "Serwis @Z" "\0"
+            VALUE "FileDescription", "AZ QuickSupport engine" "\0"
+            VALUE "ProductName", "AZ QuickSupport" "\0"
+#else
             VALUE "CompanyName", "Purslane Tech Pte. Ltd." "\0"
             VALUE "FileDescription", "RustDesk Remote Desktop" "\0"
+            VALUE "ProductName", "RustDesk" "\0"
+#endif
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "rustdesk" "\0"
             VALUE "LegalCopyright", "Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved." "\0"
             VALUE "OriginalFilename", "rustdesk.exe" "\0"
-            VALUE "ProductName", "RustDesk" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

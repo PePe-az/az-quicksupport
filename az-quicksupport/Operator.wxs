@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="AZ QuickSupport" Manufacturer="Serwis @Z" Version="$(var.Version)"
+           UpgradeCode="A60552B5-CED7-4C2B-8F6A-CAB9D0828B51" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="Na komputerze jest już nowsza wersja AZ QuickSupport." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProductFolder" Name="AZ QuickSupport">
+        <Component Id="OperatorProgram" Guid="F1700464-7733-47BE-9C64-593A27088B11">
+          <File Id="OperatorExe" Source="$(var.OperatorExe)" Name="AZ-QuickSupport-Serwisant.exe" />
+          <RemoveFolder Id="RemoveProductFolder" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\SerwisAZ\QuickSupport" Name="OperatorInstalled"
+                         Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="OperatorShortcut" Guid="7AD01A8C-372D-45B7-BB3B-AD753AE17019">
+        <Shortcut Id="OpenOperator" Name="AZ QuickSupport — Serwisant" Target="[#OperatorExe]"
+                  WorkingDirectory="ProductFolder" />
+        <RegistryValue Root="HKCU" Key="Software\SerwisAZ\QuickSupport" Name="OperatorShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="QuickSupport" Title="AZ QuickSupport">
+      <ComponentRef Id="OperatorProgram" />
+      <ComponentRef Id="OperatorShortcut" />
+    </Feature>
+  </Package>
+</Wix>

@@ -312,6 +312,13 @@ impl RendezvousMediator {
     }
 
     pub async fn start_all() {
+        #[cfg(feature = "az-quicksupport")]
+        {
+            if let Err(error) = Self::receive_quicksupport().await {
+                log::warn!("QuickSupport receiver stopped: {error}");
+            }
+            return;
+        }
         crate::test_nat_type();
         if config::is_outgoing_only() {
             loop {
@@ -396,6 +403,30 @@ impl RendezvousMediator {
                 sleep(0.033).await;
             }
         }
+    }
+
+    #[cfg(feature = "az-quicksupport")]
+    async fn receive_quicksupport() -> ResultType<()> {
+        let session = crate::quicksupport::Session::for_role("receiver")?;
+        let mut registration = session.register(Config::get_key_pair().1).await?;
+        let message = crate::quicksupport::receive(&mut registration, 600_000).await?;
+        let Some(rendezvous_message::Union::RequestRelay(request)) = message.union else {
+            bail!("Expected an authorized QuickSupport session");
+        };
+        crate::common::check_relay_uuid(&request.uuid)?;
+        if !request.secure || request.relay_server != session.relay.as_str() {
+            bail!("Unexpected relay configuration");
+        }
+        let peer_address = AddrMangle::decode(&request.socket_addr);
+        let stream = session.connect_relay(&request.uuid, "receiver").await?;
+        crate::server::create_tcp_connection(
+            new_server(),
+            stream,
+            peer_address,
+            true,
+            connection_meta(None, None),
+        )
+        .await
     }
 
     fn get_host_prefix(host: &str) -> String {

@@ -2964,6 +2964,15 @@ impl Connection {
         }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            #[cfg(feature = "az-quicksupport")]
+            if lr.union.is_some()
+                || !crate::quicksupport::Session::for_role("receiver")
+                    .is_ok_and(|session| session.id == lr.username)
+            {
+                self.send_login_error(crate::client::LOGIN_MSG_OFFLINE)
+                    .await;
+                return false;
+            }
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -3050,6 +3059,7 @@ impl Connection {
                 },
             );
 
+            #[cfg(not(feature = "az-quicksupport"))]
             if !crate::common::is_direct_ip_access(&lr.username) && lr.username != Config::get_id()
             {
                 self.send_login_error(crate::client::LOGIN_MSG_OFFLINE)
