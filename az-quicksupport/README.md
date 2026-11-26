@@ -8,7 +8,13 @@ Projekt jest rozwijany jako fork RustDesk. Fundacja oczekuje już udostępnioneg
 
 Ścieżka wydania buduje Flutter i Rust na hostowanych maszynach GitHub. Odrzuca Scitera i pomija dodatkowe sterowniki z pakietu upstream. SignPath podpisuje dwa binaria z własnego forka. Pozostałe biblioteki Flutter i jego wtyczek pochodzą z zależności upstream. Ich licencje i zachowanie z kontrolą aplikacji wymagają sprawdzenia w gotowym wydaniu. [Integracja GitHub](https://docs.signpath.io/trusted-build-systems/github)
 
-Na stronie pobierania i stronie projektu przygotuj sekcję **Code signing policy** z rolami i odnośnikiem do polityki prywatności. Po akceptacji umieść w niej wymagane przez fundację przypisanie podpisu. Opis prywatności powinien wskazywać serwer obsługujący sesje, dane przetwarzane przy rejestracji i zdarzenia zapisywane w logach. W zgłoszeniu podaj publiczny adres forka, adres wydania, licencję AGPL-3.0 i opis wymogu zgody odbiorcy na sesję. [Formularz zgłoszenia](https://signpath.org/apply.html)
+Na stronie każdego wydania zamieść odnośnik do sekcji [Code signing policy](../README.md#code-signing-policy). Po akceptacji dodaj w tej sekcji wymagane przez fundację przypisanie podpisu. W zgłoszeniu podaj publiczny adres forka, adres wydania, licencję AGPL-3.0 i opis wymogu zgody odbiorcy na sesję. [Formularz zgłoszenia](https://signpath.org/apply.html)
+
+## Dane sesji
+
+Klient i serwisant łączą się z serwerem skonfigurowanym w wydaniu. Usługa AZ QuickSupport obsługuje kod pomocy, zgodę klienta oraz identyfikatory i uprawnienia sesji. Wykorzystuje adres IP do ograniczania liczby prób. Po zgodzie klienta połączenie zdalnego pulpitu przesyła obraz ekranu i polecenia sterowania między urządzeniami, używając przekaźnika sesji.
+
+Usługa obsługująca kody zapisuje w swoim dzienniku identyfikator sesji, czas i typ zdarzenia. Operator serwera określa zasady przechowywania tych dzienników oraz ustawienia logów serwera i przekaźnika. Polityka RustDesk dotyczy usług udostępnianych przez jego producenta. [Polityka prywatności RustDesk](https://rustdesk.com/privacy/)
 
 ## Konfiguracja podpisywania po akceptacji
 

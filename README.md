@@ -4,6 +4,12 @@ AZ QuickSupport to rozwijany na bazie RustDesk program do jednorazowej zdalnej p
 
 [Kompilacja Windows, podpisy i testy wydania](az-quicksupport/README.md) · [Licencja AGPL-3.0](LICENCE)
 
+## Code signing policy
+
+Repozytorium utrzymuje [PePe-az](https://github.com/PePe-az). Właściciel sprawdza zmiany przekazane do projektu i zatwierdza każde żądanie podpisania wydania.
+
+Podpisywanie przez SignPath Foundation wymaga akceptacji projektu. [Proces kompilacji i weryfikacji podpisów](az-quicksupport/README.md) · [Informacje o danych sesji](az-quicksupport/README.md#dane-sesji)
+
 ## RustDesk
 
 <p align="center">
