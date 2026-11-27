@@ -103,6 +103,10 @@ jobs:
           }
           if (Get-ChildItem -LiteralPath $output -Recurse -Filter '*sciter*') { throw 'Sciter was included in the runtime.' }
 
+      - name: Use verified upstream-signed Flutter dependencies
+        shell: pwsh
+        run: ./az-quicksupport/Use-UpstreamWindowsLibraries.ps1 -EngineDirectory az-build/engine
+
       - name: Archive source-built runtime for SignPath
         id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

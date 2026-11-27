@@ -64,6 +64,7 @@ test('single consent and one complementary pair; withdrawal closes authorization
   const [issued, { code, sessionId, expiresAt }] = await control('/operator/issue', {}, operator);
   assert.equal(issued, 200);
   assert.equal(expiresAt, 600_000);
+  assert.equal((await control('/operator/start', { sessionId }, operator))[0], 409);
   assert.equal((await client('/consent', { code, confirmed: false }))[0], 403);
   const results = await Promise.all([
     client('/consent', { code, confirmed: true }),

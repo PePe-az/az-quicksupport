@@ -32,6 +32,19 @@ function Assert-FoundationSignature([string]$File) {
 
 foreach ($file in $binaries) { Assert-FoundationSignature (Join-Path $root $file) }
 
+if ($Phase -eq 'engine') {
+    $nameType = [Security.Cryptography.X509Certificates.X509NameType]::SimpleName
+    $core = Join-Path $root 'librustdesk.dll'
+    $dependencies = Get-ChildItem -LiteralPath $root -Recurse -File -Filter '*.dll' | Where-Object FullName -ne $core
+    foreach ($file in $dependencies) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+        if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
+            $signature.SignerCertificate.GetNameInfo($nameType, $false) -cne 'PURSLANE') {
+            throw "Invalid upstream Authenticode signature for $($file.Name)."
+        }
+    }
+}
+
 if ($Phase -eq 'release') {
     if (-not $EngineArchive) { throw 'The exact signed engine ZIP is required to verify the launchers.' }
     $archive = (Resolve-Path -LiteralPath $EngineArchive).Path

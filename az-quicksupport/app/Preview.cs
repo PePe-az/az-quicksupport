@@ -17,7 +17,8 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 #if LIVE
-        System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.SystemDefault;
+        AppContext.SetSwitch("Switch.System.Net.DontEnableSchUseStrongCrypto", false);
+        AppContext.SetSwitch("Switch.System.Net.DontEnableSystemDefaultTlsVersions", false);
         try { Application.Run(new SupportForm()); }
         catch (InvalidOperationException error)
         {
@@ -71,7 +72,7 @@ internal sealed class SupportForm : Form
     private bool closing;
     private bool polling;
 #if OPERATOR
-    private bool receiverReady;
+    private string operatorCredential = Environment.GetEnvironmentVariable("AZ_OPERATOR_TOKEN");
 #endif
 #endif
 
@@ -229,7 +230,11 @@ internal sealed class SupportForm : Form
         }
         catch (HttpRequestException)
         {
+#if LIVE
+            status.Text = "Nie udało się nawiązać połączenia HTTPS z serwerem pomocy.";
+#else
             status.Text = "Serwer odrzucił operację lub jest niedostępny.";
+#endif
         }
         catch (TaskCanceledException)
         {
@@ -251,7 +256,7 @@ internal sealed class SupportForm : Form
 #endif
 #if LIVE && OPERATOR
             main.Text = pending ? "Rozpocznij połączenie" : "Wygeneruj kod";
-            main.Enabled = !pending || receiverReady;
+            main.Enabled = !desktop.Started;
 #else
             main.Enabled = !pending;
 #endif
@@ -268,7 +273,11 @@ internal sealed class SupportForm : Form
 #endif
         {
 #if OPERATOR
+#if LIVE
+            string token = operatorCredential;
+#else
             string token = Environment.GetEnvironmentVariable("AZ_OPERATOR_TOKEN");
+#endif
             if (string.IsNullOrEmpty(token))
                 throw new InvalidOperationException("Brak klucza dostępu serwisanta.");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -297,6 +306,21 @@ internal sealed class SupportForm : Form
 #if LIVE && !OPERATOR
                 if (route == "/withdraw" && response.StatusCode == System.Net.HttpStatusCode.Forbidden)
                     return new Dictionary<string, object>();
+                if (route == "/status" && response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    return new Dictionary<string, object> { { "phase", "ended" } };
+#endif
+#if LIVE
+#if OPERATOR
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    operatorCredential = null;
+                    throw new InvalidOperationException("Serwer odrzucił klucz serwisanta. Wpisz aktualny klucz.");
+                }
+                if (route == "/operator/start" && response.StatusCode == System.Net.HttpStatusCode.Conflict)
+                    throw new InvalidOperationException("Zaczekaj, aż klient potwierdzi zgodę i jego program będzie gotowy. Następnie spróbuj ponownie.");
+#endif
+                if (!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException("Serwer pomocy zwrócił błąd HTTP " + (int)response.StatusCode + ".");
 #endif
                 response.EnsureSuccessStatusCode();
                 string result = await response.Content.ReadAsStringAsync();
@@ -333,12 +357,11 @@ internal sealed class SupportForm : Form
             {
                 desktop.Stop();
                 sessionId = null;
-                receiverReady = false;
                 code.Clear();
                 status.Text = "Kod wygasł albo zgoda została cofnięta.";
                 return;
             }
-            receiverReady = phase == "consented" && Equals(result["receiverRegistered"], true);
+            bool receiverReady = phase == "consented" && Equals(result["receiverRegistered"], true);
             status.Text = phase == "active" ? "Połączenie zestawione. Sprawdź okno zdalnego pulpitu."
                 : phase == "starting" ? "Nawiązywanie połączenia…"
                 : receiverReady ? "Klient jest gotowy. Możesz rozpocząć połączenie."
@@ -369,7 +392,7 @@ internal sealed class SupportForm : Form
             if (!busy)
             {
                 main.Text = sessionId == null ? "Wygeneruj kod" : "Rozpocznij połączenie";
-                main.Enabled = sessionId == null || receiverReady;
+                main.Enabled = !desktop.Started;
                 cancel.Enabled = sessionId != null;
                 cancel.Text = "Zakończ";
             }
@@ -379,8 +402,61 @@ internal sealed class SupportForm : Form
         }
     }
 
+#if LIVE
+    private bool ReadOperatorCredential()
+    {
+        using (var prompt = new Form
+        {
+            Text = "Dostęp serwisanta",
+            StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(420, 136),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ShowInTaskbar = false,
+            AutoScaleMode = AutoScaleMode.Font,
+            Font = Font,
+        })
+        {
+            var label = new Label
+            {
+                Text = "Wpisz klucz dostępu serwisanta wydany przez administratora.",
+                Location = new Point(12, 12),
+                Size = new Size(396, 42),
+            };
+            var secret = new TextBox
+            {
+                Location = new Point(12, 56),
+                Width = 396,
+                MaxLength = 256,
+                UseSystemPasswordChar = true,
+            };
+            var confirm = new Button { Text = "Połącz", DialogResult = DialogResult.OK, Location = new Point(238, 94), Width = 80 };
+            var abort = new Button { Text = "Anuluj", DialogResult = DialogResult.Cancel, Location = new Point(328, 94), Width = 80 };
+            prompt.Controls.AddRange(new Control[] { label, secret, confirm, abort });
+            prompt.AcceptButton = confirm;
+            prompt.CancelButton = abort;
+            prompt.ActiveControl = secret;
+            if (prompt.ShowDialog(this) != DialogResult.OK) return false;
+            string value = secret.Text.Trim();
+            secret.Clear();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(value, @"\A[A-Za-z0-9._~+/-]{32,256}={0,2}\z"))
+                throw new InvalidOperationException("Wpisany klucz serwisanta ma nieprawidłowy format.");
+            operatorCredential = value;
+            return true;
+        }
+    }
+#endif
+
     private async Task Issue()
     {
+#if LIVE
+        if (string.IsNullOrWhiteSpace(operatorCredential) && !ReadOperatorCredential())
+        {
+            status.Text = "Wpisz klucz dostępu serwisanta, aby wygenerować kod.";
+            return;
+        }
+#endif
         var result = await Post("/operator/issue", new { });
         sessionId = (string)result["sessionId"];
         code.Text = ((string)result["code"]).Insert(4, " ");
@@ -390,8 +466,7 @@ internal sealed class SupportForm : Form
 #if LIVE
     private async Task StartDesktop()
     {
-        if (!receiverReady) return;
-        receiverReady = false;
+        if (sessionId == null || desktop.Started) return;
         var result = await Post("/operator/start", new { sessionId });
         await LaunchEngine(result, "operatorGrant", Cancel);
         status.Text = "Nawiązywanie połączenia…";
@@ -402,7 +477,6 @@ internal sealed class SupportForm : Form
     {
 #if LIVE
         desktop.Stop();
-        receiverReady = false;
         var id = sessionId;
         sessionId = null;
         code.Clear();
@@ -460,8 +534,15 @@ internal sealed class SupportForm : Form
                 return;
             }
             var result = await Post("/status", new { receiverGrant = grant });
-            if (grant != receiverGrant) return;
+            if (grant != receiverGrant || busy) return;
             var phase = (string)result["phase"];
+            if (phase == "ended")
+            {
+                desktop.Stop();
+                receiverGrant = null;
+                status.Text = "Sesja wygasła albo połączenie zostało zakończone.";
+                return;
+            }
             status.Text = phase == "active" ? "Połączenie zestawione. Możesz zakończyć pomoc."
                 : phase == "starting" ? "Nawiązywanie połączenia…"
                 : "Zgoda przyjęta. Czekam na serwisanta.";
@@ -472,6 +553,10 @@ internal sealed class SupportForm : Form
             desktop.Stop();
             receiverGrant = null;
             status.Text = "Sesja wygasła albo połączenie zostało zakończone.";
+        }
+        catch (InvalidOperationException error)
+        {
+            if (grant == receiverGrant && !busy) status.Text = error.Message;
         }
         catch (TaskCanceledException)
         {

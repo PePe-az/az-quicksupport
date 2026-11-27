@@ -46,7 +46,8 @@ internal sealed class DesktopSession : IDisposable
         return new Uri(origin, "/api" + route);
     }
 
-    internal bool Exited { get { return process != null && process.HasExited; } }
+    internal bool Started { get { return process != null; } }
+    internal bool Exited { get { return Started && process.HasExited; } }
 
     internal void Start(string peerId, string grant)
     {
